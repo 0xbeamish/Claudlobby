@@ -82,7 +82,7 @@ done
 # Backwards-compat: if the bot.conf is from before the CLAUDE_FLAGS
 # rename, fall back to the legacy hardcoded flag set + CLAUDE_EXTRA_FLAGS.
 if [ -z "${CLAUDE_FLAGS:-}" ]; then
-    CLAUDE_FLAGS="--channels plugin:telegram@claude-plugins-official --remote-control --dangerously-skip-permissions"
+    CLAUDE_FLAGS="--channels plugin:telegram@claude-plugins-official --remote-control --permission-mode bypassPermissions"
     [ -n "${CLAUDE_EXTRA_FLAGS:-}" ] && CLAUDE_FLAGS="$CLAUDE_FLAGS $CLAUDE_EXTRA_FLAGS"
 fi
 
