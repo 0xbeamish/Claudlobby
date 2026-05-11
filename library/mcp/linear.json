@@ -1,0 +1,62 @@
+{
+  "_env_contract": {
+    "LINEAR_API_TOKEN": {
+      "description": "Linear personal API token (lin_api_...). Create at https://linear.app/<workspace>/settings/api. Used by community MCP @tacticlaunch/mcp-linear for full read/write access to Linear (issues, projects, state transitions). Headless — no OAuth.",
+      "tier": "fleet"
+    }
+  },
+  "_permissions_contract": {
+    "tools": [
+      "linear_getViewer",
+      "linear_getOrganization",
+      "linear_getTeams",
+      "linear_getProjects",
+      "linear_createProject",
+      "linear_updateProject",
+      "linear_getProjectUpdates",
+      "linear_createProjectUpdate",
+      "linear_getIssues",
+      "linear_getIssueById",
+      "linear_searchIssues",
+      "linear_createIssue",
+      "linear_updateIssue",
+      "linear_createComment",
+      "linear_addIssueLabel",
+      "linear_removeIssueLabel",
+      "linear_assignIssue",
+      "linear_subscribeToIssue",
+      "linear_convertIssueToSubtask",
+      "linear_createIssueRelation",
+      "linear_archiveIssue",
+      "linear_setIssuePriority",
+      "linear_transferIssue",
+      "linear_duplicateIssue",
+      "linear_getIssueHistory",
+      "linear_getComments",
+      "linear_getTeamMembers",
+      "linear_getWorkflowStates",
+      "linear_getCycles",
+      "linear_getDocuments",
+      "linear_getDocumentById",
+      "linear_createDocument",
+      "linear_updateDocument",
+      "linear_getRoadmaps",
+      "linear_getRoadmapById",
+      "linear_createRoadmap",
+      "linear_updateRoadmap",
+      "linear_getMilestones",
+      "linear_createMilestone",
+      "linear_updateMilestone",
+      "linear_addIssueToMilestone",
+      "linear_addIssueToProject",
+      "linear_addIssueToCycle"
+    ]
+  },
+  "linear": {
+    "command": "npx",
+    "args": ["-y", "@tacticlaunch/mcp-linear@1.1.2"],
+    "env": {
+      "LINEAR_API_TOKEN": "${LINEAR_API_TOKEN}"
+    }
+  }
+}
