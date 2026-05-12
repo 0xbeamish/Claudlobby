@@ -178,7 +178,7 @@ def compose_mcp_json(bot: BotConfig, paths: Paths) -> dict:
             continue
         try:
             frag = json.loads(frag_path.read_text())
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
             raise ValueError(f"invalid JSON in MCP fragment {frag_path}: {e}") from e
         contract = frag.pop("_env_contract", {})
         global_binary = frag.pop("_global_binary", None)
@@ -388,6 +388,22 @@ def compose_bot_conf(bot: BotConfig, fleet: FleetConfig, paths: Paths) -> str:
             val = ms.raw.get(key)
             if val:
                 lines.append(f'export MODEL_STRATEGY_{key.upper()}="{val}"')
+
+    # Plugin sync — if fleet declares plugins, enable auto-install on session start
+    if fleet.plugins.required:
+        lines.append('export CLAUDE_CODE_SYNC_PLUGIN_INSTALL="1"')
+        lines.append(
+            f'export FLEET_PLUGINS_REQUIRED="{" ".join(fleet.plugins.required)}"'
+        )
+    if fleet.plugins.marketplaces:
+        # Encode as "Name=github:Owner/Repo Name2=github:Owner2/Repo2"
+        pairs = []
+        for name, meta in fleet.plugins.marketplaces.items():
+            src = meta.get("source", {})
+            src_type = src.get("source", "github")
+            src_repo = src.get("repo", "")
+            pairs.append(f"{name}={src_type}:{src_repo}")
+        lines.append(f'export FLEET_PLUGINS_MARKETPLACES="{" ".join(pairs)}"')
 
     for k, v in bot.env.items():
         lines.append(f'export {k}="{v}"')
@@ -1002,6 +1018,12 @@ def compose_settings_local(bot: BotConfig, fleet: FleetConfig, paths: Paths) -> 
     hooks = _compose_hooks(bot.hooks)
     if hooks:
         settings["hooks"] = hooks
+
+    # Plugins — enabledPlugins + extraKnownMarketplaces from fleet config
+    if fleet.plugins.required:
+        settings["enabledPlugins"] = {plugin: True for plugin in fleet.plugins.required}
+    if fleet.plugins.marketplaces:
+        settings["extraKnownMarketplaces"] = dict(fleet.plugins.marketplaces)
 
     return settings
 

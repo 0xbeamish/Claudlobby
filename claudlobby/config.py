@@ -145,6 +145,7 @@ class BotConfig:
     env: dict[str, str] = field(default_factory=dict)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     startup_prompt: str | None = None
+    bench: bool = False  # marks the bot as the fleet's benchmarking target
 
 
 @dataclass
@@ -155,12 +156,30 @@ class TeamConfig:
 
 
 @dataclass
+class PluginsConfig:
+    marketplaces: dict[str, dict] = field(default_factory=dict)
+    required: list[str] = field(default_factory=list)
+    include_defaults: bool = True
+
+
+# Built-in defaults — claudna is always installed unless explicitly disabled.
+DEFAULT_MARKETPLACES: dict[str, dict] = {
+    "Claudfather": {"source": {"source": "github", "repo": "Claudfather/clauDNA"}},
+}
+
+DEFAULT_PLUGINS: list[str] = [
+    "claudna@Claudfather",
+]
+
+
+@dataclass
 class FleetConfig:
     name: str
     service_prefix: str
     telegram_group_chat_id: str | None = None
     human_telegram_id: str | None = None
     accounts: dict[str, str] = field(default_factory=lambda: {"default": "~/.claude"})
+    plugins: PluginsConfig = field(default_factory=PluginsConfig)
     defaults: dict[str, Any] = field(default_factory=dict)
     teams: dict[str, TeamConfig] = field(default_factory=dict)
     bots: dict[str, BotConfig] = field(default_factory=dict)
@@ -244,6 +263,39 @@ def _merge_mcp_lists(*lists) -> list[McpEntry]:
                 seen.add(entry.name)
                 out.append(entry)
     return out
+
+
+def _coerce_plugins(raw: dict | None) -> PluginsConfig:
+    include_defaults = True
+    additional: list[str] = []
+    extra_marketplaces: dict[str, dict] = {}
+
+    if raw:
+        include_defaults = bool(raw.get("include_defaults", True))
+        additional = _as_list(raw.get("additional"))
+        if "required" in raw and "additional" not in raw:
+            log.warning("plugins.required is deprecated — rename to plugins.additional")
+            additional = _as_list(raw.get("required"))
+        extra_marketplaces = raw.get("marketplaces") or {}
+
+    if include_defaults:
+        required = list(DEFAULT_PLUGINS)
+        marketplaces = dict(DEFAULT_MARKETPLACES)
+    else:
+        required = []
+        marketplaces = {}
+
+    for plugin in additional:
+        if plugin not in required:
+            required.append(plugin)
+
+    marketplaces.update(extra_marketplaces)
+
+    return PluginsConfig(
+        marketplaces=marketplaces,
+        required=required,
+        include_defaults=include_defaults,
+    )
 
 
 def _coerce_scope(raw: dict | None) -> ScopeConfig | None:
@@ -428,6 +480,7 @@ def _coerce_bot(name: str, raw: dict[str, Any], defaults: dict[str, Any]) -> Bot
             chat_id=tg_raw.get("chat_id"),
         ),
         startup_prompt=raw.get("startup_prompt"),
+        bench=_bool("bench", False),
     )
 
 
@@ -444,14 +497,15 @@ def load_fleet(fleet_yaml: Path) -> FleetConfig:
     fleet = doc["fleet"]
 
     teams_raw = fleet.get("teams", {}) or {}
-    teams = {
-        team_name: TeamConfig(
+    teams = {}
+    for team_name, team_def in teams_raw.items():
+        if not isinstance(team_def, dict) or "manager" not in team_def:
+            raise ValueError(f"team '{team_name}': missing required 'manager' field")
+        teams[team_name] = TeamConfig(
             name=team_name,
             manager=team_def["manager"],
             workers=list(team_def.get("workers", []) or []),
         )
-        for team_name, team_def in teams_raw.items()
-    }
 
     defaults = fleet.get("defaults", {}) or {}
 
@@ -467,6 +521,7 @@ def load_fleet(fleet_yaml: Path) -> FleetConfig:
         human_telegram_id=fleet.get("human_telegram_id"),
         accounts=fleet.get("accounts", {"default": "~/.claude"})
         or {"default": "~/.claude"},
+        plugins=_coerce_plugins(fleet.get("plugins")),
         defaults=defaults,
         teams=teams,
         bots=bots,

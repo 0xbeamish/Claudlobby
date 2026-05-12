@@ -28,6 +28,7 @@ fleet:
     protocols: [<list>]
     resources: [<list>]
     lessons: [<list>]
+    principles: [<list>]
     post_actions: [<list>]
     mission: <string>
     scope: { ... }
@@ -82,6 +83,7 @@ fleet:
       protocols: [<list>]
       resources: [<list>]
       lessons: [<list>]
+      principles: [<list>]
       post_actions: [<list>]
       env: { <KEY>: <value>, ... }      # bot-specific env exports (merged into bot.conf)
       tools:                            # OPTIONAL — tool allow/deny
@@ -99,6 +101,12 @@ fleet:
         require_mention: true | false
         chat_id: "<override>"
       startup_prompt: <string>
+      bench: true | false                 # OPTIONAL — benchmarking target (default: false)
+      dangerously_skip_permissions: true | false  # OPTIONAL — skip permission prompts (default: true)
+      remote_control: true | false        # OPTIONAL — enable --remote-control (default: true)
+      prompt_suggestions: true | false    # OPTIONAL — autocomplete suggestions (default: false)
+      channels: [<list>]                  # OPTIONAL — channel plugins (default: [plugin:telegram@...])
+      extra_flags: [<string>, ...]        # OPTIONAL — additional Claude CLI flags
 ```
 
 ## Field reference
@@ -115,11 +123,39 @@ Alternate Claude Code config directories. Useful when some bots authenticate aga
 
 The human operator's Telegram user ID. When set, the compositor writes this into every bot's `access.json` `allowFrom` list, so the human can DM any bot without pending approval.
 
+### `fleet.plugins`
+
+Declares Claude Code plugins that all bots in the fleet should have installed and enabled.
+
+**Defaults:** `claudna@Claudfather` is installed by default on every fleet with its marketplace pre-registered. No `plugins:` section needed for the baseline.
+
+```yaml
+# Minimal — defaults apply automatically, just add extras:
+plugins:
+  additional:
+    - telegram@claude-plugins-official
+
+# Full — custom marketplace + disable defaults:
+plugins:
+  include_defaults: false
+  marketplaces:
+    MyMarket:
+      source: { source: github, repo: MyOrg/my-plugins }
+  additional:
+    - my-plugin@MyMarket
+```
+
+**`additional`** — Plugin identifiers in `name@marketplace` format, appended to the defaults. Deduplicated.
+
+**`marketplaces`** — Third-party marketplace registrations, merged with defaults. The official Anthropic marketplace is built in and doesn't need a declaration. Each entry maps a marketplace name to a source descriptor (the nested `source` key is the Claude Code marketplace schema — `github`, `url`, `git`, or `local` types).
+
+**`include_defaults`** — Boolean (default `true`). Set to `false` to disable the built-in default plugins and marketplaces. Unusual — the validator warns when this is set.
+
 ### `fleet.defaults`
 
 Applied to every bot. Merge rules by type:
 
-- **Lists** (skills, expertise, guardrails, protocols, resources, lessons, post_actions, mcp, integrations) — bot-level **appends to** defaults (deduped, order-preserved).
+- **Lists** (skills, expertise, guardrails, protocols, resources, lessons, principles, post_actions, mcp, integrations) — bot-level **appends to** defaults (deduped, order-preserved).
 - **Scalars** (model, effort, account, mission) — bot-level **overrides** defaults.
 - **Telegram** — merged **field-by-field**. Bot-level fields override individual defaults fields (e.g., a bot can override `require_mention` while inheriting `token_env`).
 - **Sandbox** — lists (network_allowed_domains, filesystem_allow_write) are **unioned**; booleans (auto_allow_bash) use bot-level value.
@@ -182,9 +218,13 @@ List of skill basenames from `library/skills/`. Generator symlinks each into `ru
 
 `integrations:` lists usage docs from `library/integrations/`. By default, integrations are **auto-paired with mcp** — listing `mcp: [github]` automatically pulls in `library/integrations/github.md` (when it exists). Override by setting `integrations:` explicitly.
 
-### `bots.<name>.guardrails` / `protocols` / `resources` / `lessons` / `post_actions`
+### `bots.<name>.guardrails` / `protocols` / `resources` / `lessons` / `principles` / `post_actions`
 
 Lists of basenames from the corresponding `library/<dir>/`. Each gets appended to CLAUDE.md as its own section. Bot accumulates `defaults.<list>` + bot-level (deduped, order-preserved).
+
+### `bots.<name>.expertise` (note: `persona` is deprecated)
+
+The `persona:` key is accepted as a backwards-compatible alias for `expertise:` but emits a deprecation warning. Use `expertise:` in all new configs — `persona:` will be removed in a future release.
 
 ### `bots.<name>.telegram`
 
@@ -246,6 +286,34 @@ mounts:
 
 Edits write to the real location via the symlink. Stale symlinks (removed from config) are cleaned up on re-generate.
 
+### `bots.<name>.bench`
+
+Boolean (default `false`). Marks this bot as the fleet's benchmarking target for cold-start timing (`lib/bench-cold-start.sh`). Multi-bot fleets should set `bench: true` on exactly one bot so the benchmarking script knows which bot to measure. The validator warns if a fleet has multiple bots and none has `bench: true`.
+
+### `bots.<name>.dangerously_skip_permissions`
+
+Boolean (default `true`). Controls whether the bot runs with `--dangerously-skip-permissions`, which skips tool-call permission prompts. Set to `false` for bots that should require human approval before executing tools. Can be set in `defaults:` to apply fleet-wide; bot-level overrides.
+
+### `bots.<name>.remote_control`
+
+Boolean (default `true`). Controls whether the bot runs with `--remote-control`, which allows dispatch via `tmux send-keys`. Disable for standalone bots that should only respond to Telegram messages. Can be set in `defaults:`.
+
+### `bots.<name>.prompt_suggestions`
+
+Boolean (default `false`). Controls `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` env var. When true, Claude Code shows autocomplete prompt suggestions. Headless bots don't need them — only enable for interactive use. Can be set in `defaults:`.
+
+### `bots.<name>.channels`
+
+List of channel plugin identifiers (default `["plugin:telegram@claude-plugins-official"]`). Each entry generates a `--channels <name>` CLI flag. Override to use a different messaging plugin or disable channels entirely with an empty list. Can be set in `defaults:`.
+
+### `bots.<name>.extra_flags`
+
+List of additional CLI flags appended to `CLAUDE_FLAGS` in `bot.conf`. Use for any Claude Code flags not covered by dedicated fields. Bot-level list appends to defaults (deduped). Example: `["--verbose"]`.
+
+### `bots.<name>.startup_prompt`
+
+Jinja2-templated string sent to the bot on startup. Available placeholders: `{{ bot_name }}`, `{{ fleet_name }}`, `{{ telegram_group_chat_id }}`, `{{ telegram_handle }}`. Written to `bot.conf` as `STARTUP_PROMPT`. Use to give the bot initial instructions (e.g., "read your CLAUDE.md and idle").
+
 ## Auto-derived permissions
 
 The compositor auto-derives permission entries in `settings.local.json` from several sources. These don't require explicit `tools:` config — they're generated automatically.
@@ -272,10 +340,11 @@ The generator assembles `runtime/bots/<name>/CLAUDE.md` in this exact order:
 6. **Team roster** — `## Fleet You Manage` table for managers (auto-generated from `teams`).
 7. **Resources** — `## Resources` section, each `library/resources/<name>.md` concatenated.
 8. **Integrations** — `## Integrations` section (auto-paired with mcp by default).
-9. **Protocols** — `## Protocols` section.
-10. **Guardrails** — `## Guardrails` section.
-11. **Lessons** — `## Lessons` section.
-12. **Post-actions** — `## Post-actions` section.
+9. **Principles** — `## Principles` section.
+10. **Protocols** — `## Protocols` section.
+11. **Guardrails** — `## Guardrails` section.
+12. **Lessons** — `## Lessons` section.
+13. **Post-actions** — `## Post-actions` section.
 
 The result is a single CLAUDE.md you can read top-to-bottom. Each section's origin is obvious from the markdown headers.
 
@@ -299,6 +368,7 @@ In addition to CLAUDE.md, the generator produces:
 - **Warn** — `voice:` path doesn't resolve
 - **Warn** — `telegram.token_env` env var not set
 - **Warn** — `teams.<X>.workers` references a bot not defined in `bots:`
+- **Warn** — fleet has multiple bots but none has `bench: true` — benchmarking won't know which bot to measure
 
 Generate proceeds through warnings. Pass `--strict` to make warnings errors (CI use).
 
